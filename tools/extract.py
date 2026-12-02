@@ -203,6 +203,23 @@ def pld_outputs(body, names):
     return out
 
 
+PLD_CONST = r"'[bBoOdDhH]'[0-9A-Fa-f]+"
+
+
+def pld_open_drain(body, names):
+    """Names driven open drain: a constant output ('X = 'b'1;') switched by its
+    output enable ('X.oe = ...;'), so the pin only ever drives one level or
+    floats. A 22V10's macrocell then pulls the line low (or high) and lets go,
+    as an open-drain output does, and the line needs its pull-up."""
+    out = set()
+    for n in names:
+        e = re.escape(n)
+        if (re.search(r'^\s*!?\s*%s\s*=\s*%s\s*;' % (e, PLD_CONST), body, re.M)
+                and re.search(r'^\s*!?\s*%s\.oe\s*=' % e, body, re.M | re.I)):
+            out.add(n)
+    return out
+
+
 def connectors_from_pld(name, mod, repo):
     """One 'connector', the chip's own pins, from the .pld's PIN declarations.
 
@@ -230,6 +247,7 @@ def connectors_from_pld(name, mod, repo):
         declared[num] = (m.group(3), m.group(2) == '!')
     body = PLD_PIN.sub('', text)
     driven = pld_outputs(body, [n for n, _ in declared.values()])
+    open_drain = pld_open_drain(body, [n for n, _ in declared.values()])
     pins = []
     for num in range(1, count + 1):
         if num in power:
@@ -237,7 +255,8 @@ def connectors_from_pld(name, mod, repo):
         elif num in declared:
             sig, low = declared[num]
             pname = '~{%s}' % sig if low else sig
-            pins.append([str(num), pname, 'output' if sig in driven else 'input'])
+            pins.append([str(num), pname, 'open_collector' if sig in open_drain
+                         else 'output' if sig in driven else 'input'])
         elif num in inputs_only:
             pins.append([str(num), 'IN%d' % num, 'input'])
         else:
@@ -324,9 +343,10 @@ def connectors_from_label(name, mod, repo):
 
     Pin numbers are the label's pin_numbers, or its convention: labels 1..N are
     the left rail top to bottom (pins 1..N), N+1..2N the right rail top to
-    bottom (pins 2N..N+1). Types from the label's inputs and outputs lists;
-    anything else is power (GND, VCC), NC, bidirectional (a data line D<n>), or
-    passive (what the label greys out).
+    bottom (pins 2N..N+1). Types from the label's inputs and outputs lists, an
+    output also in its open_drain list being open_collector; anything else is
+    power (GND, VCC), NC, bidirectional (a data line D<n>), or passive (what
+    the label greys out).
     """
     path = os.path.join(repo, mod['label'])
     if not os.path.exists(path):
@@ -338,6 +358,9 @@ def connectors_from_label(name, mod, repo):
         sys.exit('%s: %s has %d labels for %d pins' % (name, path, len(labels), 2 * n))
     numbers = d.get('pin_numbers') or (list(range(1, n + 1)) + list(range(2 * n, n, -1)))
     ins, outs = set(d.get('inputs', [])), set(d.get('outputs', []))
+    od = set(d.get('open_drain', []))
+    if od - outs:
+        sys.exit('%s: %s lists %s as open_drain but not as outputs' % (name, path, ', '.join(sorted(od - outs))))
     pins = []
     for num, text in zip(numbers, labels):
         if text in ('GND', 'VCC'):
@@ -346,6 +369,8 @@ def connectors_from_label(name, mod, repo):
             t = 'no_connect'
         elif text in ins:
             t = 'input'
+        elif text in od:
+            t = 'open_collector'
         elif text in outs:
             t = 'output'
         elif re.fullmatch(r'D\d+', text):

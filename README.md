@@ -68,8 +68,8 @@ Without `sides`, each connector is its own unit.
 | Key | Source | Pin types |
 |---|---|---|
 | `schematic` | the module's KiCad schematic, through `kicad-cli sch export netlist`: each connector pin is named after its net | passive, power for GND and +5V, NC if unconnected |
-| `pld` | the `PIN` lines of a GAL16V8 or GAL22V10 `.pld`, plus its `Revision`, which goes into the symbol's Value (`BUSDECODER rev 03`) | input, or output if the pin has an equation |
-| `label` | an [ic-label-generator](https://github.com/sparkybrit/ic-label-generator) label definition: names, pin numbers, and the label's input and output lists | from the label |
+| `pld` | the `PIN` lines of a GAL16V8 or GAL22V10 `.pld`, plus its `Revision`, which goes into the symbol's Value (`BUSDECODER rev 03`) | input, or output if the pin has an equation; open_collector if its equation is a constant switched by its `.oe` (`X = 'b'1; X.oe = ...;`), which only ever pulls one way |
+| `label` | an [ic-label-generator](https://github.com/sparkybrit/ic-label-generator) label definition: names, pin numbers, and the label's input and output lists | from the label; an output also in its optional `open_drain` list is open_collector |
 | `pins` | a hand-written list, one `number name type` per line. Its header must name the document it came from. `[REF]` starts the next connector | as written |
 | `stock` | a stock KiCad 10 symbol, `Lib:Symbol`, flattened and copied | KiCad's |
 
