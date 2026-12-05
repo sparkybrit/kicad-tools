@@ -220,6 +220,13 @@ def pld_open_drain(body, names):
     return out
 
 
+def pld_tri_state(body, names):
+    """Names with an output enable ('X.oe = ...;') that are not open drain:
+    the pin drives both levels while enabled and floats otherwise."""
+    return {n for n in names
+            if re.search(r'^\s*!?\s*%s\.oe\s*=' % re.escape(n), body, re.M | re.I)}
+
+
 def connectors_from_pld(name, mod, repo):
     """One 'connector', the chip's own pins, from the .pld's PIN declarations.
 
@@ -248,6 +255,7 @@ def connectors_from_pld(name, mod, repo):
     body = PLD_PIN.sub('', text)
     driven = pld_outputs(body, [n for n, _ in declared.values()])
     open_drain = pld_open_drain(body, [n for n, _ in declared.values()])
+    tri_state = pld_tri_state(body, [n for n, _ in declared.values()]) - open_drain
     pins = []
     for num in range(1, count + 1):
         if num in power:
@@ -256,6 +264,7 @@ def connectors_from_pld(name, mod, repo):
             sig, low = declared[num]
             pname = '~{%s}' % sig if low else sig
             pins.append([str(num), pname, 'open_collector' if sig in open_drain
+                         else 'tri_state' if sig in tri_state
                          else 'output' if sig in driven else 'input'])
         elif num in inputs_only:
             pins.append([str(num), 'IN%d' % num, 'input'])
