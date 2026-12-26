@@ -104,8 +104,44 @@ needs the numbers unique anyway. The interface files keep the bare number.
 | `tools/check.py` | The check above |
 | `tools/kisch.py` | Writes schematic sheets, for a system repo's generator |
 | `tools/sexp.py`, `tools/symlib.py` | S-expression and symbol-library helpers |
+| `tools/pcb_check.py` | Gates a board: ERC and DRC on a copy, against the board's `pcb-baseline.json` |
+| `tools/route.py` | Routes a board with Freerouting on a copy; installs the result only if `pcb_check.py` passes |
+| `tools/release-gerbers.sh` | Stamped fabrication export, only from a board that passes `pcb_check.py` |
+| `tools/pcbnew_ops.py` | The steps that need KiCad's `pcbnew` module, run as a separate process |
+| `tools/test_pcb.py` | Tests for the above that need no KiCad: `uv run --no-project --with pytest pytest tools/test_pcb.py` |
 
 Every tool takes `-C DIR` for the project directory; the default is the current directory.
+
+## Boards: check, route, release
+
+These never write to a board that has not passed its checks, and do their work on a copy of the project.
+
+```sh
+uv run --no-project python -I tools/pcb_check.py -C BOARD_REPO                    # exit 0 pass, 1 fail, 2 could not run
+uv run --no-project python -I tools/route.py -C BOARD_REPO [--from-scratch]        # route and check; the repo is not touched
+uv run --no-project python -I tools/route.py -C BOARD_REPO --ses WORK/out.ses --install
+BOARD_REPO/scripts/release-gerbers.sh                                              # a thin wrapper over tools/release-gerbers.sh
+```
+
+**`pcb_check.py`** runs KiCad's ERC, then DRC with the zones refilled, schematic parity and every severity, and
+compares every violation with `BOARD_REPO/pcb-baseline.json`: the violations someone has read and accepted. A
+violation matches by severity, type and its items' descriptions, not by position, and repeats are counted.
+Anything not in the baseline fails. Two checks are its own, because DRC cannot see them: a via whose hole is on
+a surface-mount pad (`via_on_smd_pad`, which a baseline may accept), and a track stored on a net other than the
+one its copper is on, which always fails. KiCad repairs such a track silently on loading, so DRC passes a file
+that is wrong. A baseline entry that no longer appears is a note. `--write-baseline` writes what was found: only
+for a list that has been approved.
+
+**`route.py`** exports the DSN, prepares it from `BOARD_REPO/route.toml` (`plane_layers`, `via`, `passes`), runs
+Freerouting headless with its analytics off, imports the session, and runs `pcb_check`. `--install` replaces the
+board only on a pass, and only if the board has not changed meanwhile and KiCad does not have it open.
+
+**`release-gerbers.sh`** refuses a dirty tree, runs `pcb_check`, and exports gerbers and drill files from the
+checked copy, whose zone fill is fresh.
+
+`route.py` and the via check need the Python KiCad was built for (the system `python3` on Linux, which is what
+`uv run --no-project python` uses there), Freerouting's jar (`$FREEROUTING_JAR` or `~/Applications/freerouting-*.jar`)
+and Java.
 
 Requires KiCad 10 (`kicad-cli`) and [uv](https://docs.astral.sh/uv/). Run the tools with
 `uv run --no-project python -I tools/<tool>.py`.
